@@ -45,6 +45,14 @@ class Item(BaseModel):
     Umur: Optional[int] = None
     description: Optional[str] = None
     price: Optional[float] = None
+
+# MODEL TRANSACTION
+class Transaction(BaseModel):
+    amount: float
+    type: str  # "income" atau "expense"
+    category: str
+    month: str  # format "YYYY-MM"
+    description: Optional[str] = None
 # MODEL LOGIN
 class LoginRequest(BaseModel):
     username: str
@@ -81,6 +89,10 @@ users_db = {
 # SIMULASI DATABASE ITEM
 
 items_db = {}
+
+# SIMULASI DATABASE TRANSACTION
+transactions_db = {}
+transaction_id = 1
 # VERIFY PASSWORD
 def verify_password(
     plain_password: str,
@@ -298,6 +310,141 @@ async def delete_item(
 
         "deleted_item":
             deleted_item,
+    }
+
+# CREATE TRANSACTION - JWT SUDAH LOGIN
+@app.post("/transactions")
+async def create_transaction(
+    transaction: Transaction,
+    current_user: dict = Depends(get_current_user),
+):
+    if transaction.type not in ("income", "expense"):
+        raise HTTPException(
+            status_code=400,
+            detail="Type harus 'income' atau 'expense'",
+        )
+    global transaction_id
+    new_id = transaction_id
+    transaction_id += 1
+    transactions_db[new_id] = {
+        "id": new_id,
+        "username": current_user["username"],
+        "amount": transaction.amount,
+        "type": transaction.type,
+        "category": transaction.category,
+        "month": transaction.month,
+        "description": transaction.description,
+    }
+    return {
+        "message": f"Transaction {new_id} created successfully",
+        "transaction": transactions_db[new_id],
+    }
+
+# READ - GET ALL TRANSACTIONS (FILTER BY MONTH)
+@app.get("/transactions")
+async def get_transactions(
+    month: Optional[str] = None,
+    current_user: dict = Depends(get_current_user),
+):
+    user_transactions = [
+        tx
+        for tx in transactions_db.values()
+        if tx["username"] == current_user["username"]
+        and (month is None or tx["month"] == month)
+    ]
+    return {
+        "transactions": user_transactions,
+    }
+
+# SUMMARY - TOTAL INCOME VS EXPENSE PER BULAN + SPENDING PER CATEGORY
+@app.get("/transactions/summary")
+async def get_transaction_summary(
+    month: Optional[str] = None,
+    current_user: dict = Depends(get_current_user),
+):
+    user_transactions = [
+        tx
+        for tx in transactions_db.values()
+        if tx["username"] == current_user["username"]
+        and (month is None or tx["month"] == month)
+    ]
+    total_income = sum(
+        tx["amount"] for tx in user_transactions if tx["type"] == "income"
+    )
+    total_expense = sum(
+        tx["amount"] for tx in user_transactions if tx["type"] == "expense"
+    )
+    category_totals = {}
+    for tx in user_transactions:
+        if tx["type"] == "expense":
+            category_totals[tx["category"]] = (
+                category_totals.get(tx["category"], 0) + tx["amount"]
+            )
+    spending_per_category = [
+        {"category": category, "amount": total}
+        for category, total in category_totals.items()
+    ]
+    return {
+        "month": month,
+        "total_income": total_income,
+        "total_expense": total_expense,
+        "spending_per_category": spending_per_category,
+    }
+
+# UPDATE - PUT
+@app.put("/transactions/{transaction_id}")
+async def update_transaction(
+    transaction_id: int,
+    transaction: Transaction,
+    current_user: dict = Depends(get_current_user),
+):
+    if transaction_id not in transactions_db:
+        raise HTTPException(
+            status_code=404,
+            detail="Transaction not found",
+        )
+    if transactions_db[transaction_id]["username"] != current_user["username"]:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to update this transaction",
+        )
+    if transaction.type not in ("income", "expense"):
+        raise HTTPException(
+            status_code=400,
+            detail="Type harus 'income' atau 'expense'",
+        )
+    transactions_db[transaction_id].update({
+        "amount": transaction.amount,
+        "type": transaction.type,
+        "category": transaction.category,
+        "month": transaction.month,
+        "description": transaction.description,
+    })
+    return {
+        "message": f"Transaction {transaction_id} updated successfully",
+        "transaction": transactions_db[transaction_id],
+    }
+
+# DELETE
+@app.delete("/transactions/{transaction_id}")
+async def delete_transaction(
+    transaction_id: int,
+    current_user: dict = Depends(get_current_user),
+):
+    if transaction_id not in transactions_db:
+        raise HTTPException(
+            status_code=404,
+            detail="Transaction not found",
+        )
+    if transactions_db[transaction_id]["username"] != current_user["username"]:
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to delete this transaction",
+        )
+    deleted_transaction = transactions_db.pop(transaction_id)
+    return {
+        "message": f"Transaction {transaction_id} deleted successfully",
+        "deleted_transaction": deleted_transaction,
     }
 
 #pip install fastapi uvicorn python-jose[cryptography] passlib[bcrypt]
