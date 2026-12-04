@@ -67,7 +67,7 @@
           <input id="category" placeholder="Kategori (makanan, transport, dll)" />
           <input id="month" type="month" />
           <input id="description" placeholder="Deskripsi" />
-          <button onclick="doCreate()">Simpan</button>
+          <button id="save-btn" onclick="doCreate()">Simpan</button>
         </div>
         <div class="card">
           <h2>Daftar Transaksi</h2>
@@ -88,6 +88,8 @@
     const API = window.location.origin;
     const TOKEN_KEY = "jwt_token";
     let currentMonth = new Date().toISOString().slice(0, 7);
+    let editingId = null;
+    let txList = [];
 
     function getToken() { return localStorage.getItem(TOKEN_KEY); }
     function headers() {
@@ -132,13 +134,32 @@
         description: document.getElementById("description").value || null,
       };
       try {
-        await api("/transactions", { method: "POST", body: JSON.stringify(body) });
-        msg("Transaksi berhasil disimpan", false);
+        if (editingId) {
+          await api(`/transactions/${editingId}`, { method: "PUT", body: JSON.stringify(body) });
+          msg("Transaksi berhasil diupdate", false);
+        } else {
+          await api("/transactions", { method: "POST", body: JSON.stringify(body) });
+          msg("Transaksi berhasil disimpan", false);
+        }
+        editingId = null;
+        document.getElementById("save-btn").textContent = "Simpan";
         document.getElementById("amount").value = "";
         document.getElementById("category").value = "";
         document.getElementById("description").value = "";
         await loadData();
       } catch (e) { msg(e.message, true); }
+    }
+
+    function editTx(id) {
+      const tx = txList.find(t => t.id === id);
+      if (!tx) return;
+      document.getElementById("type").value = tx.type;
+      document.getElementById("amount").value = tx.amount;
+      document.getElementById("category").value = tx.category;
+      document.getElementById("month").value = tx.month;
+      document.getElementById("description").value = tx.description || "";
+      editingId = id;
+      document.getElementById("save-btn").textContent = "Update";
     }
 
     async function deleteTx(id) {
@@ -185,9 +206,10 @@
       tbody.innerHTML = "";
       for (const tx of data.transactions) {
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td>${tx.id}</td><td>${tx.type}</td><td>${tx.amount}</td><td>${tx.category}</td><td>${tx.month}</td><td>${tx.description || ""}</td><td><button class="danger" onclick="deleteTx(${tx.id})">Hapus</button></td>`;
+        tr.innerHTML = `<td>${tx.id}</td><td>${tx.type}</td><td>${tx.amount}</td><td>${tx.category}</td><td>${tx.month}</td><td>${tx.description || ""}</td><td><button class="danger" onclick="deleteTx(${tx.id})">Hapus</button> <button onclick="editTx(${tx.id})">Edit</button></td>`;
         tbody.appendChild(tr);
       }
+      txList = data.transactions;
     }
 
     document.getElementById("login-btn").onclick = doLogin;
