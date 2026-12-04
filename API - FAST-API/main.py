@@ -7,6 +7,7 @@ from typing import Optional
 from datetime import datetime, timedelta, timezone
 from jose import JWTError, jwt
 from passlib.context import CryptContext
+from fastapi.responses import FileResponse
 
 
 
@@ -446,5 +447,13 @@ async def delete_transaction(
         "message": f"Transaction {transaction_id} deleted successfully",
         "deleted_transaction": deleted_transaction,
     }
+
+# SERVE FRONTEND STATIC
+@app.get("/frontend")
+async def frontend():
+    return FileResponse(
+        path="static/index.html",
+        media_type="text/html",
+    )
 
 #pip install fastapi uvicorn python-jose[cryptography] passlib[bcrypt]
