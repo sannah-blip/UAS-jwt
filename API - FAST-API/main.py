@@ -101,7 +101,7 @@ class DBConn:
 
 def get_db():
     return DBConn(
-        pymysql.connections.connect(
+        pymysql.connect(
             host=DB_HOST,
             port=DB_PORT,
             user=DB_USER,
