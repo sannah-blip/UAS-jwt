@@ -446,7 +446,10 @@
 </head>
 <body>
   <div class="container">
-    <h1>Catatan Keuangan</h1>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+      <h1 style="margin: 0;">Catatan Keuangan</h1>
+      <button id="logout-btn" onclick="doLogout()" hidden style="background: #dc2626; width: auto; padding: 8px 16px; cursor: pointer;">Logout</button>
+    </div>
     <div class="card">
       <div id="login-card">
         <h2>Login</h2>
@@ -531,8 +534,17 @@
         localStorage.setItem(TOKEN_KEY, data.access_token);
         document.getElementById("login-card").hidden = true;
         document.getElementById("content").hidden = false;
+        document.getElementById("logout-btn").hidden = false;
         await loadData();
       } catch (e) { msg(e.message, true); }
+    }
+
+    function doLogout() {
+      localStorage.removeItem(TOKEN_KEY);
+      document.getElementById("login-card").hidden = false;
+      document.getElementById("content").hidden = true;
+      document.getElementById("logout-btn").hidden = true;
+      msg("Berhasil logout", false);
     }
 
     async function doCreate() {
@@ -631,6 +643,7 @@
     window.doCreate = doCreate;
     window.deleteTx = deleteTx;
     window.loadData = loadData;
+    window.doLogout = doLogout;
 
     window.addEventListener("load", async () => {
       document.getElementById("month").value = currentMonth;
@@ -638,8 +651,9 @@
         try {
           document.getElementById("login-card").hidden = true;
           document.getElementById("content").hidden = false;
+          document.getElementById("logout-btn").hidden = false;
           await loadData();
-        } catch (e) { msg("Token tidak valid, silakan login ulang", true); localStorage.removeItem(TOKEN_KEY); document.getElementById("login-card").hidden = false; document.getElementById("content").hidden = true; }
+        } catch (e) { msg("Token tidak valid, silakan login ulang", true); localStorage.removeItem(TOKEN_KEY); document.getElementById("login-card").hidden = false; document.getElementById("content").hidden = true; document.getElementById("logout-btn").hidden = true; }
       }
     });
   </script>
