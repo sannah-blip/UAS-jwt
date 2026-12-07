@@ -1,5 +1,5 @@
 
-import sqlite3
+import pymysql
 from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
@@ -78,42 +78,67 @@ print(
     pwd_context.verify(password, hashed)
 )
 # DATABASE
-DB_NAME = "kulyeah.db"
+DB_HOST = "127.0.0.1"
+DB_PORT = 3306
+DB_USER = "root"
+DB_PASSWORD = ""
+DB_NAME = "kulyeah"
+
+class DBConn:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, sql, params=None):
+        cur = self.conn.cursor(dictionary=True)
+        cur.execute(sql, params or ())
+        return cur
+
+    def commit(self):
+        self.conn.commit()
+
+    def close(self):
+        self.conn.close()
 
 def get_db():
-    conn = sqlite3.connect(DB_NAME)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return DBConn(
+        pymysql.connections.connect(
+            host=DB_HOST,
+            port=DB_PORT,
+            user=DB_USER,
+            password=DB_PASSWORD,
+            database=DB_NAME,
+        )
+    )
 
 def init_db():
     conn = get_db()
     conn.execute(
         "CREATE TABLE IF NOT EXISTS users ("
-        "username TEXT PRIMARY KEY, "
-        "hashed_password TEXT NOT NULL, "
-        "role TEXT NOT NULL)"
+        "username VARCHAR(50) PRIMARY KEY, "
+        "hashed_password VARCHAR(255) NOT NULL, "
+        "role VARCHAR(20) NOT NULL)"
     )
     conn.execute(
         "CREATE TABLE IF NOT EXISTS items ("
-        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-        "username TEXT NOT NULL, "
-        "name TEXT, "
-        "umur INTEGER, "
+        "id INT AUTO_INCREMENT PRIMARY KEY, "
+        "username VARCHAR(50) NOT NULL, "
+        "name VARCHAR(255), "
+        "umur INT, "
         "description TEXT, "
-        "price REAL)"
+        "price FLOAT)"
     )
     conn.execute(
         "CREATE TABLE IF NOT EXISTS transactions ("
-        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-        "username TEXT NOT NULL, "
-        "amount REAL NOT NULL, "
-        "type TEXT NOT NULL, "
-        "category TEXT NOT NULL, "
-        "month TEXT NOT NULL, "
+        "id INT AUTO_INCREMENT PRIMARY KEY, "
+        "username VARCHAR(50) NOT NULL, "
+        "amount FLOAT NOT NULL, "
+        "type VARCHAR(20) NOT NULL, "
+        "category VARCHAR(50) NOT NULL, "
+        "month VARCHAR(7) NOT NULL, "
         "description TEXT)"
     )
     conn.execute(
-        "INSERT OR IGNORE INTO users (username, hashed_password, role) VALUES (?, ?, ?)",
+        "INSERT OR IGNORE INTO users (username, hashed_password, role) VALUES (%s, %s, %s)",
         ("admin", hashed, "admin"),
     )
     conn.commit()
@@ -124,7 +149,7 @@ init_db()
 def get_user(username: str):
     conn = get_db()
     user = conn.execute(
-        "SELECT username, hashed_password, role FROM users WHERE username = ?",
+        "SELECT username, hashed_password, role FROM users WHERE username = %s",
         (username,),
     ).fetchone()
     conn.close()
@@ -278,7 +303,7 @@ async def create_item(
 ):
     conn = get_db()
     existing = conn.execute(
-        "SELECT id FROM items WHERE id = ?", (item_id,)
+        "SELECT id FROM items WHERE id = %s", (item_id,)
     ).fetchone()
     conn.close()
     if existing is not None:
@@ -289,14 +314,14 @@ async def create_item(
     conn = get_db()
     conn.execute(
         "INSERT INTO items (id, username, name, umur, description, price) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "VALUES (%s, %s, %s, %s, %s, %s)",
         (item_id, current_user["username"], item.name, item.Umur, item.description, item.price),
     )
     conn.commit()
     conn.close()
     conn = get_db()
     created = conn.execute(
-        "SELECT * FROM items WHERE id = ?", (item_id,)
+        "SELECT * FROM items WHERE id = %s", (item_id,)
     ).fetchone()
     conn.close()
     return {
@@ -322,7 +347,7 @@ async def read_item(
 ):
     conn = get_db()
     item = conn.execute(
-        "SELECT * FROM items WHERE id = ?", (item_id,)
+        "SELECT * FROM items WHERE id = %s", (item_id,)
     ).fetchone()
     conn.close()
     if item is None:
@@ -354,7 +379,7 @@ async def update_item(
 ):
     conn = get_db()
     existing = conn.execute(
-        "SELECT id FROM items WHERE id = ?", (item_id,)
+        "SELECT id FROM items WHERE id = %s", (item_id,)
     ).fetchone()
     conn.close()
     if existing is None:
@@ -364,14 +389,14 @@ async def update_item(
         )
     conn = get_db()
     conn.execute(
-        "UPDATE items SET name = ?, umur = ?, description = ?, price = ? WHERE id = ?",
+        "UPDATE items SET name = %s, umur = %s, description = %s, price = %s WHERE id = %s",
         (item.name, item.Umur, item.description, item.price, item_id),
     )
     conn.commit()
     conn.close()
     conn = get_db()
     updated = conn.execute(
-        "SELECT * FROM items WHERE id = ?", (item_id,)
+        "SELECT * FROM items WHERE id = %s", (item_id,)
     ).fetchone()
     conn.close()
     return {
@@ -398,7 +423,7 @@ async def delete_item(
 ):
     conn = get_db()
     existing = conn.execute(
-        "SELECT * FROM items WHERE id = ?", (item_id,)
+        "SELECT * FROM items WHERE id = %s", (item_id,)
     ).fetchone()
     conn.close()
     if existing is None:
@@ -407,7 +432,7 @@ async def delete_item(
             detail="Item not found"
         )
     conn = get_db()
-    conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+    conn.execute("DELETE FROM items WHERE id = %s", (item_id,))
     conn.commit()
     conn.close()
     return {
@@ -440,7 +465,7 @@ async def create_transaction(
     conn = get_db()
     cursor = conn.execute(
         "INSERT INTO transactions (username, amount, type, category, month, description) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "VALUES (%s, %s, %s, %s, %s, %s)",
         (
             current_user["username"],
             transaction.amount,
@@ -455,7 +480,7 @@ async def create_transaction(
     conn.close()
     conn = get_db()
     created = conn.execute(
-        "SELECT * FROM transactions WHERE id = ?", (new_id,)
+        "SELECT * FROM transactions WHERE id = %s", (new_id,)
     ).fetchone()
     conn.close()
     return {
@@ -480,12 +505,12 @@ async def get_transactions(
     conn = get_db()
     if month:
         rows = conn.execute(
-            "SELECT * FROM transactions WHERE username = ? AND month = ?",
+            "SELECT * FROM transactions WHERE username = %s AND month = %s",
             (current_user["username"], month),
         ).fetchall()
     else:
         rows = conn.execute(
-            "SELECT * FROM transactions WHERE username = ?",
+            "SELECT * FROM transactions WHERE username = %s",
             (current_user["username"],),
         ).fetchall()
     conn.close()
@@ -514,12 +539,12 @@ async def get_transaction_summary(
     conn = get_db()
     if month:
         rows = conn.execute(
-            "SELECT * FROM transactions WHERE username = ? AND month = ?",
+            "SELECT * FROM transactions WHERE username = %s AND month = %s",
             (current_user["username"], month),
         ).fetchall()
     else:
         rows = conn.execute(
-            "SELECT * FROM transactions WHERE username = ?",
+            "SELECT * FROM transactions WHERE username = %s",
             (current_user["username"],),
         ).fetchall()
     conn.close()
@@ -567,7 +592,7 @@ async def update_transaction(
 ):
     conn = get_db()
     existing = conn.execute(
-        "SELECT * FROM transactions WHERE id = ?",
+        "SELECT * FROM transactions WHERE id = %s",
         (transaction_id,),
     ).fetchone()
     conn.close()
@@ -588,14 +613,14 @@ async def update_transaction(
         )
     conn = get_db()
     conn.execute(
-        "UPDATE transactions SET amount = ?, type = ?, category = ?, month = ?, description = ? WHERE id = ?",
+        "UPDATE transactions SET amount = %s, type = %s, category = %s, month = %s, description = %s WHERE id = %s",
         (transaction.amount, transaction.type, transaction.category, transaction.month, transaction.description, transaction_id),
     )
     conn.commit()
     conn.close()
     conn = get_db()
     updated = conn.execute(
-        "SELECT * FROM transactions WHERE id = ?", (transaction_id,)
+        "SELECT * FROM transactions WHERE id = %s", (transaction_id,)
     ).fetchone()
     conn.close()
     return {
@@ -619,7 +644,7 @@ async def delete_transaction(
 ):
     conn = get_db()
     existing = conn.execute(
-        "SELECT * FROM transactions WHERE id = ?",
+        "SELECT * FROM transactions WHERE id = %s",
         (transaction_id,),
     ).fetchone()
     conn.close()
@@ -634,7 +659,7 @@ async def delete_transaction(
             detail="You are not allowed to delete this transaction",
         )
     conn = get_db()
-    conn.execute("DELETE FROM transactions WHERE id = ?", (transaction_id,))
+    conn.execute("DELETE FROM transactions WHERE id = %s", (transaction_id,))
     conn.commit()
     conn.close()
     return {
