@@ -53,6 +53,11 @@ class Transaction(BaseModel):
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+class RegisterRequest(BaseModel):
+    username: str
+    password: str
+    role: Optional[str] = "user"
 #Jika ingin mendapatkan hashed password bcrypt dari password seperti agung123, Anda bisa menggunakan Python dengan library bcrypt.
 #pip install bcrypt
 ppwd_context = CryptContext(
@@ -227,6 +232,28 @@ async def root():
         "message": "FastAPI CRUD API is running",
         "authentication": "JWT",
     }
+# REGISTER
+@app.post("/register")
+async def register(request: RegisterRequest):
+    conn = get_db()
+    existing = conn.execute(
+        "SELECT username FROM users WHERE username = %s", (request.username,)
+    ).fetchone()
+    if existing:
+        conn.close()
+        raise HTTPException(
+            status_code=400,
+            detail="Username sudah terdaftar"
+        )
+    hashed_pwd = pwd_context.hash(request.password)
+    conn.execute(
+        "INSERT INTO users (username, hashed_password, role) VALUES (%s, %s, %s)",
+        (request.username, hashed_pwd, request.role)
+    )
+    conn.commit()
+    conn.close()
+    return {"message": f"User {request.username} berhasil didaftarkan"}
+
 # LOGIN
 @app.post("/login")
 async def login(
