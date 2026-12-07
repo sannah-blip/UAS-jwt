@@ -139,7 +139,7 @@ def init_db():
         "description TEXT)"
     )
     conn.execute(
-        "INSERT OR IGNORE INTO users (username, hashed_password, role) VALUES (%s, %s, %s)",
+        "INSERT IGNORE INTO users (username, hashed_password, role) VALUES (%s, %s, %s)",
         ("admin", hashed, "admin"),
     )
     conn.commit()
