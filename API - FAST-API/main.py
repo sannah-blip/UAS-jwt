@@ -1,4 +1,5 @@
 
+import sqlite3
 from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
@@ -76,24 +77,64 @@ print(
     "Verifikasi :",
     pwd_context.verify(password, hashed)
 )
-# SIMULASI DATABASE USER
-users_db = {
-    "admin": {
-        "username": "admin",
-        # Password: agung123
-        #hashed password dihasilkan dari bcrypt hash
-        "hashed_password": 
-            "$2b$12$CIbJ.ODZfx3Q/iimd6jhaOZWTrlcRjfR2ZHGe2GaW1Jkksl2BhOXq",
-        "role": "admin",
+# DATABASE
+DB_NAME = "kulyeah.db"
+
+def get_db():
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    conn = get_db()
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS users ("
+        "username TEXT PRIMARY KEY, "
+        "hashed_password TEXT NOT NULL, "
+        "role TEXT NOT NULL)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS items ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "username TEXT NOT NULL, "
+        "name TEXT, "
+        "umur INTEGER, "
+        "description TEXT, "
+        "price REAL)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS transactions ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "username TEXT NOT NULL, "
+        "amount REAL NOT NULL, "
+        "type TEXT NOT NULL, "
+        "category TEXT NOT NULL, "
+        "month TEXT NOT NULL, "
+        "description TEXT)"
+    )
+    conn.execute(
+        "INSERT OR IGNORE INTO users (username, hashed_password, role) VALUES (?, ?, ?)",
+        ("admin", hashed, "admin"),
+    )
+    conn.commit()
+    conn.close()
+
+init_db()
+
+def get_user(username: str):
+    conn = get_db()
+    user = conn.execute(
+        "SELECT username, hashed_password, role FROM users WHERE username = ?",
+        (username,),
+    ).fetchone()
+    conn.close()
+    if user is None:
+        return None
+    return {
+        "username": user["username"],
+        "hashed_password": user["hashed_password"],
+        "role": user["role"],
     }
-}
-# SIMULASI DATABASE ITEM
-
-items_db = {}
-
-# SIMULASI DATABASE TRANSACTION
-transactions_db = {}
-transaction_id = 1
 # VERIFY PASSWORD
 def verify_password(
     plain_password: str,
@@ -163,7 +204,7 @@ def get_current_user(
     except JWTError:
         raise credentials_exception
 
-    user = users_db.get(username)
+    user = get_user(username)
 
     if user is None:
         raise credentials_exception
@@ -181,7 +222,7 @@ async def root():
 async def login(
     request: LoginRequest
 ):
-    user = users_db.get(
+    user = get_user(
         request.username
     )
     # Username tidak ditemukan
@@ -235,19 +276,43 @@ async def create_item(
     current_user: dict =
         Depends(get_current_user)
 ):
-    if item_id in items_db:
+    conn = get_db()
+    existing = conn.execute(
+        "SELECT id FROM items WHERE id = ?", (item_id,)
+    ).fetchone()
+    conn.close()
+    if existing is not None:
         raise HTTPException(
             status_code=409,
             detail="Item already exists"
         )
-    items_db[item_id] = item.model_dump()
+    conn = get_db()
+    conn.execute(
+        "INSERT INTO items (id, username, name, umur, description, price) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (item_id, current_user["username"], item.name, item.Umur, item.description, item.price),
+    )
+    conn.commit()
+    conn.close()
+    conn = get_db()
+    created = conn.execute(
+        "SELECT * FROM items WHERE id = ?", (item_id,)
+    ).fetchone()
+    conn.close()
     return {
         "message":
             f"Item created successfully by "
             f"{current_user['username']}",
 
         "item":
-            items_db[item_id],
+            {
+                "id": created["id"],
+                "username": created["username"],
+                "name": created["name"],
+                "Umur": created["umur"],
+                "description": created["description"],
+                "price": created["price"],
+            },
     }
 # READ - GET
 # TIDAK WAJIB JWT
@@ -255,7 +320,12 @@ async def create_item(
 async def read_item(
     item_id: int
 ):
-    if item_id not in items_db:
+    conn = get_db()
+    item = conn.execute(
+        "SELECT * FROM items WHERE id = ?", (item_id,)
+    ).fetchone()
+    conn.close()
+    if item is None:
         raise HTTPException(
             status_code=404,
             detail="Item nggak Ada"
@@ -264,7 +334,14 @@ async def read_item(
         "item_id":
             item_id,
         "item":
-            items_db[item_id],
+            {
+                "id": item["id"],
+                "username": item["username"],
+                "name": item["name"],
+                "Umur": item["umur"],
+                "description": item["description"],
+                "price": item["price"],
+            },
     }
 # UPDATE - PUT
 # WAJIB JWT
@@ -275,18 +352,41 @@ async def update_item(
     current_user: dict =
         Depends(get_current_user)
 ):
-    if item_id not in items_db:
+    conn = get_db()
+    existing = conn.execute(
+        "SELECT id FROM items WHERE id = ?", (item_id,)
+    ).fetchone()
+    conn.close()
+    if existing is None:
         raise HTTPException(
             status_code=404,
             detail="Item not found"
         )
-    items_db[item_id] = item.model_dump()
+    conn = get_db()
+    conn.execute(
+        "UPDATE items SET name = ?, umur = ?, description = ?, price = ? WHERE id = ?",
+        (item.name, item.Umur, item.description, item.price, item_id),
+    )
+    conn.commit()
+    conn.close()
+    conn = get_db()
+    updated = conn.execute(
+        "SELECT * FROM items WHERE id = ?", (item_id,)
+    ).fetchone()
+    conn.close()
     return {
         "message":
             f"Item updated successfully by "
             f"{current_user['username']}",
         "item":
-            items_db[item_id],
+            {
+                "id": updated["id"],
+                "username": updated["username"],
+                "name": updated["name"],
+                "Umur": updated["umur"],
+                "description": updated["description"],
+                "price": updated["price"],
+            },
     }
 # DELETE
 # WAJIB JWT
@@ -296,21 +396,34 @@ async def delete_item(
     current_user: dict =
         Depends(get_current_user)
 ):
-    if item_id not in items_db:
+    conn = get_db()
+    existing = conn.execute(
+        "SELECT * FROM items WHERE id = ?", (item_id,)
+    ).fetchone()
+    conn.close()
+    if existing is None:
         raise HTTPException(
             status_code=404,
             detail="Item not found"
         )
-    deleted_item = items_db.pop(
-        item_id
-    )
+    conn = get_db()
+    conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+    conn.commit()
+    conn.close()
     return {
         "message":
             f"Item deleted successfully by "
             f"{current_user['username']}",
 
         "deleted_item":
-            deleted_item,
+            {
+                "id": existing["id"],
+                "username": existing["username"],
+                "name": existing["name"],
+                "Umur": existing["umur"],
+                "description": existing["description"],
+                "price": existing["price"],
+            },
     }
 
 # CREATE TRANSACTION - JWT SUDAH LOGIN
@@ -324,21 +437,38 @@ async def create_transaction(
             status_code=400,
             detail="Type harus 'income' atau 'expense'",
         )
-    global transaction_id
-    new_id = transaction_id
-    transaction_id += 1
-    transactions_db[new_id] = {
-        "id": new_id,
-        "username": current_user["username"],
-        "amount": transaction.amount,
-        "type": transaction.type,
-        "category": transaction.category,
-        "month": transaction.month,
-        "description": transaction.description,
-    }
+    conn = get_db()
+    cursor = conn.execute(
+        "INSERT INTO transactions (username, amount, type, category, month, description) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            current_user["username"],
+            transaction.amount,
+            transaction.type,
+            transaction.category,
+            transaction.month,
+            transaction.description,
+        ),
+    )
+    conn.commit()
+    new_id = cursor.lastrowid
+    conn.close()
+    conn = get_db()
+    created = conn.execute(
+        "SELECT * FROM transactions WHERE id = ?", (new_id,)
+    ).fetchone()
+    conn.close()
     return {
         "message": f"Transaction {new_id} created successfully",
-        "transaction": transactions_db[new_id],
+        "transaction": {
+            "id": created["id"],
+            "username": created["username"],
+            "amount": created["amount"],
+            "type": created["type"],
+            "category": created["category"],
+            "month": created["month"],
+            "description": created["description"],
+        },
     }
 
 # READ - GET ALL TRANSACTIONS (FILTER BY MONTH)
@@ -347,11 +477,29 @@ async def get_transactions(
     month: Optional[str] = None,
     current_user: dict = Depends(get_current_user),
 ):
+    conn = get_db()
+    if month:
+        rows = conn.execute(
+            "SELECT * FROM transactions WHERE username = ? AND month = ?",
+            (current_user["username"], month),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM transactions WHERE username = ?",
+            (current_user["username"],),
+        ).fetchall()
+    conn.close()
     user_transactions = [
-        tx
-        for tx in transactions_db.values()
-        if tx["username"] == current_user["username"]
-        and (month is None or tx["month"] == month)
+        {
+            "id": row["id"],
+            "username": row["username"],
+            "amount": row["amount"],
+            "type": row["type"],
+            "category": row["category"],
+            "month": row["month"],
+            "description": row["description"],
+        }
+        for row in rows
     ]
     return {
         "transactions": user_transactions,
@@ -363,11 +511,29 @@ async def get_transaction_summary(
     month: Optional[str] = None,
     current_user: dict = Depends(get_current_user),
 ):
+    conn = get_db()
+    if month:
+        rows = conn.execute(
+            "SELECT * FROM transactions WHERE username = ? AND month = ?",
+            (current_user["username"], month),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM transactions WHERE username = ?",
+            (current_user["username"],),
+        ).fetchall()
+    conn.close()
     user_transactions = [
-        tx
-        for tx in transactions_db.values()
-        if tx["username"] == current_user["username"]
-        and (month is None or tx["month"] == month)
+        {
+            "id": row["id"],
+            "username": row["username"],
+            "amount": row["amount"],
+            "type": row["type"],
+            "category": row["category"],
+            "month": row["month"],
+            "description": row["description"],
+        }
+        for row in rows
     ]
     total_income = sum(
         tx["amount"] for tx in user_transactions if tx["type"] == "income"
@@ -399,12 +565,18 @@ async def update_transaction(
     transaction: Transaction,
     current_user: dict = Depends(get_current_user),
 ):
-    if transaction_id not in transactions_db:
+    conn = get_db()
+    existing = conn.execute(
+        "SELECT * FROM transactions WHERE id = ?",
+        (transaction_id,),
+    ).fetchone()
+    conn.close()
+    if existing is None:
         raise HTTPException(
             status_code=404,
             detail="Transaction not found",
         )
-    if transactions_db[transaction_id]["username"] != current_user["username"]:
+    if existing["username"] != current_user["username"]:
         raise HTTPException(
             status_code=403,
             detail="You are not allowed to update this transaction",
@@ -414,16 +586,29 @@ async def update_transaction(
             status_code=400,
             detail="Type harus 'income' atau 'expense'",
         )
-    transactions_db[transaction_id].update({
-        "amount": transaction.amount,
-        "type": transaction.type,
-        "category": transaction.category,
-        "month": transaction.month,
-        "description": transaction.description,
-    })
+    conn = get_db()
+    conn.execute(
+        "UPDATE transactions SET amount = ?, type = ?, category = ?, month = ?, description = ? WHERE id = ?",
+        (transaction.amount, transaction.type, transaction.category, transaction.month, transaction.description, transaction_id),
+    )
+    conn.commit()
+    conn.close()
+    conn = get_db()
+    updated = conn.execute(
+        "SELECT * FROM transactions WHERE id = ?", (transaction_id,)
+    ).fetchone()
+    conn.close()
     return {
         "message": f"Transaction {transaction_id} updated successfully",
-        "transaction": transactions_db[transaction_id],
+        "transaction": {
+            "id": updated["id"],
+            "username": updated["username"],
+            "amount": updated["amount"],
+            "type": updated["type"],
+            "category": updated["category"],
+            "month": updated["month"],
+            "description": updated["description"],
+        },
     }
 
 # DELETE
@@ -432,20 +617,37 @@ async def delete_transaction(
     transaction_id: int,
     current_user: dict = Depends(get_current_user),
 ):
-    if transaction_id not in transactions_db:
+    conn = get_db()
+    existing = conn.execute(
+        "SELECT * FROM transactions WHERE id = ?",
+        (transaction_id,),
+    ).fetchone()
+    conn.close()
+    if existing is None:
         raise HTTPException(
             status_code=404,
             detail="Transaction not found",
         )
-    if transactions_db[transaction_id]["username"] != current_user["username"]:
+    if existing["username"] != current_user["username"]:
         raise HTTPException(
             status_code=403,
             detail="You are not allowed to delete this transaction",
         )
-    deleted_transaction = transactions_db.pop(transaction_id)
+    conn = get_db()
+    conn.execute("DELETE FROM transactions WHERE id = ?", (transaction_id,))
+    conn.commit()
+    conn.close()
     return {
         "message": f"Transaction {transaction_id} deleted successfully",
-        "deleted_transaction": deleted_transaction,
+        "deleted_transaction": {
+            "id": existing["id"],
+            "username": existing["username"],
+            "amount": existing["amount"],
+            "type": existing["type"],
+            "category": existing["category"],
+            "month": existing["month"],
+            "description": existing["description"],
+        },
     }
 
 # SERVE FRONTEND STATIC
