@@ -1,5 +1,6 @@
 
 import pymysql
+import pymysql.cursors
 from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
@@ -89,7 +90,7 @@ class DBConn:
         self.conn = conn
 
     def execute(self, sql, params=None):
-        cur = self.conn.cursor(dictionary=True)
+        cur = self.conn.cursor(pymysql.cursors.DictCursor)
         cur.execute(sql, params or ())
         return cur
 
