@@ -42,13 +42,6 @@ pwd_context = CryptContext(
 )
 # HTTP BEARER
 security = HTTPBearer()
-# MODEL DATA
-class Item(BaseModel):
-    name: Optional[str] = None
-    Umur: Optional[int] = None
-    description: Optional[str] = None
-    price: Optional[float] = None
-
 # MODEL TRANSACTION
 class Transaction(BaseModel):
     amount: float
@@ -118,15 +111,6 @@ def init_db():
         "username VARCHAR(50) PRIMARY KEY, "
         "hashed_password VARCHAR(255) NOT NULL, "
         "role VARCHAR(20) NOT NULL)"
-    )
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS items ("
-        "id INT AUTO_INCREMENT PRIMARY KEY, "
-        "username VARCHAR(50) NOT NULL, "
-        "name VARCHAR(255), "
-        "umur INT, "
-        "description TEXT, "
-        "price FLOAT)"
     )
     conn.execute(
         "CREATE TABLE IF NOT EXISTS transactions ("
@@ -292,164 +276,6 @@ async def get_me(
             current_user["username"],
         "role":
             current_user["role"],
-    }
-# CREATE - POST
-# WAJIB JWT SUDAH LOGIN
-@app.post("/items/{item_id}")
-async def create_item(
-    item_id: int,
-    item: Item,
-    current_user: dict =
-        Depends(get_current_user)
-):
-    conn = get_db()
-    existing = conn.execute(
-        "SELECT id FROM items WHERE id = %s", (item_id,)
-    ).fetchone()
-    conn.close()
-    if existing is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="Item already exists"
-        )
-    conn = get_db()
-    conn.execute(
-        "INSERT INTO items (id, username, name, umur, description, price) "
-        "VALUES (%s, %s, %s, %s, %s, %s)",
-        (item_id, current_user["username"], item.name, item.Umur, item.description, item.price),
-    )
-    conn.commit()
-    conn.close()
-    conn = get_db()
-    created = conn.execute(
-        "SELECT * FROM items WHERE id = %s", (item_id,)
-    ).fetchone()
-    conn.close()
-    return {
-        "message":
-            f"Item created successfully by "
-            f"{current_user['username']}",
-
-        "item":
-            {
-                "id": created["id"],
-                "username": created["username"],
-                "name": created["name"],
-                "Umur": created["umur"],
-                "description": created["description"],
-                "price": created["price"],
-            },
-    }
-# READ - GET
-# TIDAK WAJIB JWT
-@app.get("/items/{item_id}")
-async def read_item(
-    item_id: int
-):
-    conn = get_db()
-    item = conn.execute(
-        "SELECT * FROM items WHERE id = %s", (item_id,)
-    ).fetchone()
-    conn.close()
-    if item is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Item nggak Ada"
-        )
-    return {
-        "item_id":
-            item_id,
-        "item":
-            {
-                "id": item["id"],
-                "username": item["username"],
-                "name": item["name"],
-                "Umur": item["umur"],
-                "description": item["description"],
-                "price": item["price"],
-            },
-    }
-# UPDATE - PUT
-# WAJIB JWT
-@app.put("/items/{item_id}")
-async def update_item(
-    item_id: int,
-    item: Item,
-    current_user: dict =
-        Depends(get_current_user)
-):
-    conn = get_db()
-    existing = conn.execute(
-        "SELECT id FROM items WHERE id = %s", (item_id,)
-    ).fetchone()
-    conn.close()
-    if existing is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Item not found"
-        )
-    conn = get_db()
-    conn.execute(
-        "UPDATE items SET name = %s, umur = %s, description = %s, price = %s WHERE id = %s",
-        (item.name, item.Umur, item.description, item.price, item_id),
-    )
-    conn.commit()
-    conn.close()
-    conn = get_db()
-    updated = conn.execute(
-        "SELECT * FROM items WHERE id = %s", (item_id,)
-    ).fetchone()
-    conn.close()
-    return {
-        "message":
-            f"Item updated successfully by "
-            f"{current_user['username']}",
-        "item":
-            {
-                "id": updated["id"],
-                "username": updated["username"],
-                "name": updated["name"],
-                "Umur": updated["umur"],
-                "description": updated["description"],
-                "price": updated["price"],
-            },
-    }
-# DELETE
-# WAJIB JWT
-@app.delete("/items/{item_id}")
-async def delete_item(
-    item_id: int,
-    current_user: dict =
-        Depends(get_current_user)
-):
-    conn = get_db()
-    existing = conn.execute(
-        "SELECT * FROM items WHERE id = %s", (item_id,)
-    ).fetchone()
-    conn.close()
-    if existing is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Item not found"
-        )
-    conn = get_db()
-    conn.execute("DELETE FROM items WHERE id = %s", (item_id,))
-    conn.commit()
-    conn.close()
-    return {
-        "message":
-            f"Item deleted successfully by "
-            f"{current_user['username']}",
-
-        "deleted_item":
-            {
-                "id": existing["id"],
-                "username": existing["username"],
-                "name": existing["name"],
-                "Umur": existing["umur"],
-                "description": existing["description"],
-                "price": existing["price"],
-            },
     }
 
 # CREATE TRANSACTION - JWT SUDAH LOGIN
