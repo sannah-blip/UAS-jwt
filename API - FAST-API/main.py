@@ -82,7 +82,7 @@ DB_HOST = "127.0.0.1"
 DB_PORT = 3306
 DB_USER = "root"
 DB_PASSWORD = ""
-DB_NAME = "kulyeah"
+DB_NAME = "laravel"
 
 class DBConn:
     def __init__(self, conn):
