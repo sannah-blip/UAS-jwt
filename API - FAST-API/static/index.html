@@ -191,6 +191,72 @@
       transform: none;
     }
 
+    .type-toggle {
+      display: flex;
+      gap: 10px;
+      margin: 6px 0 12px;
+    }
+
+    .type-toggle .type-btn {
+      width: auto;
+      flex: 1;
+      margin: 0;
+      background: var(--cream-soft);
+      border: 1px solid var(--line-dark);
+      color: var(--text-dark-muted);
+      box-shadow: none;
+    }
+
+    .type-toggle .type-btn:hover {
+      background: rgba(29, 30, 24, 0.06);
+      color: var(--text-dark);
+      transform: none;
+    }
+
+    .type-toggle .type-btn.active[data-type="expense"] {
+      background: #dc2626;
+      border-color: #dc2626;
+      color: #fff;
+    }
+
+    .type-toggle .type-btn.active[data-type="income"] {
+      background: #16a34a;
+      border-color: #16a34a;
+      color: #fff;
+    }
+
+    .quick-cats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 2px 0 10px;
+    }
+
+    .quick-cats .chip {
+      width: auto;
+      margin: 0;
+      padding: 8px 14px;
+      border: 1px solid var(--line-dark);
+      border-radius: 999px;
+      background: var(--cream-soft);
+      color: var(--text-dark-muted);
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: none;
+    }
+
+    .quick-cats .chip:hover {
+      background: var(--mint);
+      color: var(--text-dark);
+      transform: none;
+    }
+
+    .quick-cats .chip.active {
+      background: var(--mint-strong);
+      border-color: #7f945c;
+      color: var(--text-dark);
+    }
+
     .row {
       display: flex;
       gap: 12px;
@@ -459,7 +525,9 @@
       </div>
       <div id="content" hidden>
         <div class="card" id="summary-card">
-          <h2>Ringkasan Bulan</h2>
+          <h2 id="summary-title">Ringkasan Bulan</h2>
+          <label for="filter-month" style="display:block;margin:4px 0;color:var(--text-muted);font-size:11px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;">Pilih Bulan</label>
+          <select id="filter-month" onchange="loadData()"></select>
           <div class="summary-grid">
             <div><h3>Income</h3><p id="total-income">0</p></div>
             <div><h3>Expense</h3><p id="total-expense">0</p></div>
@@ -470,15 +538,19 @@
         </div>
         <div class="card">
           <h2>Tambah Transaksi</h2>
-          <div class="row">
-            <select id="type">
-              <option value="expense">Expense</option>
-              <option value="income">Income</option>
-            </select>
-            <input id="amount" type="number" placeholder="Nominal" step="0.01" />
+          <input type="hidden" id="type" value="expense" />
+          <div class="type-toggle">
+            <button type="button" class="type-btn active" data-type="expense" onclick="setType('expense')">Expense</button>
+            <button type="button" class="type-btn" data-type="income" onclick="setType('income')">Income</button>
           </div>
+          <input id="amount" type="number" placeholder="Nominal" step="0.01" />
           <input id="category" placeholder="Kategori (makanan, transport, dll)" />
-          <input id="month" type="month" />
+          <div class="quick-cats">
+            <button type="button" class="chip" data-category="makan" onclick="setCategory('makan')">Makan</button>
+            <button type="button" class="chip" data-category="transport" onclick="setCategory('transport')">Transport</button>
+            <button type="button" class="chip" data-category="shopping" onclick="setCategory('shopping')">Shopping</button>
+          </div>
+          <input id="date" type="date" />
           <input id="description" placeholder="Deskripsi" />
           <button id="save-btn" onclick="doCreate()">Simpan</button>
         </div>
@@ -487,7 +559,7 @@
           <button onclick="loadData()">Refresh</button>
           <table id="tx-table">
             <thead>
-              <tr><th>ID</th><th>Type</th><th>Amount</th><th>Category</th><th>Month</th><th>Description</th><th></th></tr>
+              <tr><th>ID</th><th>Type</th><th>Amount</th><th>Category</th><th>Date</th><th>Description</th><th></th></tr>
             </thead>
             <tbody id="tx-body"></tbody>
           </table>
@@ -500,6 +572,11 @@
   <script>
     const API = window.location.origin;
     const TOKEN_KEY = "jwt_token";
+    const FILTER_KEY = "filter_month";
+    const MONTH_NAMES = [
+      "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+      "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+    ];
     let currentMonth = new Date().toISOString().slice(0, 7);
     let editingId = null;
     let txList = [];
@@ -514,6 +591,100 @@
       const el = document.getElementById("msg");
       el.textContent = text;
       el.className = isError ? "error" : "success";
+    }
+
+    function formatMonth(ym) {
+      if (!ym) return "";
+      const parts = ym.split("-");
+      const idx = parseInt(parts[1], 10) - 1;
+      return (MONTH_NAMES[idx] || parts[1]) + " " + parts[0];
+    }
+
+    function setType(type) {
+      const val = type === "income" ? "income" : "expense";
+      document.getElementById("type").value = val;
+      document.querySelectorAll(".type-toggle .type-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.type === val);
+      });
+      const amt = document.getElementById("amount");
+      amt.style.borderColor = val === "expense" ? "#dc2626" : "#16a34a";
+      renderCategoryChips(val);
+    }
+
+    const CATEGORY_SETS = {
+      expense: ["Makan", "Transport", "Shopping"],
+      income: ["Gaji", "Bonus", "Investasi"],
+    };
+
+    function renderCategoryChips(type) {
+      const wrap = document.querySelector(".quick-cats");
+      if (!wrap) return;
+      wrap.innerHTML = "";
+      for (const name of CATEGORY_SETS[type] || []) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip";
+        btn.dataset.category = name.toLowerCase();
+        btn.textContent = name;
+        btn.addEventListener("click", () => setCategory(name.toLowerCase()));
+        wrap.appendChild(btn);
+      }
+      updateCategoryChips();
+    }
+
+    function updateCategoryChips() {
+      const val = document.getElementById("category").value.trim().toLowerCase();
+      document.querySelectorAll(".quick-cats .chip").forEach(chip => {
+        chip.classList.toggle("active", chip.dataset.category === val);
+      });
+    }
+
+    function setCategory(name) {
+      document.getElementById("category").value = name;
+      updateCategoryChips();
+    }
+
+    function monthOptions(minYear, maxYear, selected) {
+      const sel = document.getElementById("filter-month");
+      sel.innerHTML = "";
+      for (let y = maxYear; y >= minYear; y--) {
+        const group = document.createElement("optgroup");
+        group.label = String(y);
+        for (let m = 12; m >= 1; m--) {
+          const value = y + "-" + String(m).padStart(2, "0");
+          const opt = document.createElement("option");
+          opt.value = value;
+          opt.textContent = formatMonth(value);
+          if (value === selected) opt.selected = true;
+          group.appendChild(opt);
+        }
+        sel.appendChild(group);
+      }
+    }
+
+    async function populateMonths(preferred) {
+      const sel = document.getElementById("filter-month");
+      const prev = preferred || sel.value || localStorage.getItem(FILTER_KEY) || currentMonth;
+      let dataMonths = [];
+      try {
+        const data = await api("/transactions/months");
+        dataMonths = data.months || [];
+      } catch (e) { dataMonths = []; }
+
+      const years = new Set([parseInt(currentMonth.slice(0, 4), 10)]);
+      for (const m of dataMonths) {
+        if (m) years.add(parseInt(m.slice(0, 4), 10));
+      }
+      if (prev) years.add(parseInt(prev.slice(0, 4), 10));
+
+      const minYear = Math.min(...years);
+      const maxYear = Math.max(...years, parseInt(currentMonth.slice(0, 4), 10));
+
+      monthOptions(minYear, maxYear, prev);
+      if (!sel.value) {
+        sel.value = currentMonth;
+      }
+      localStorage.setItem(FILTER_KEY, sel.value);
     }
 
     async function api(path, options = {}) {
@@ -535,6 +706,7 @@
         document.getElementById("login-card").hidden = true;
         document.getElementById("content").hidden = false;
         document.getElementById("logout-btn").hidden = false;
+        await populateMonths();
         await loadData();
       } catch (e) { msg(e.message, true); }
     }
@@ -548,11 +720,14 @@
     }
 
     async function doCreate() {
+      const dateVal = document.getElementById("date").value;
+      if (!dateVal) { msg("Pilih tanggal transaksi dulu", true); return; }
       const body = {
         amount: parseFloat(document.getElementById("amount").value) || 0,
         type: document.getElementById("type").value,
         category: document.getElementById("category").value,
-        month: document.getElementById("month").value,
+        date: dateVal || null,
+        month: dateVal ? dateVal.slice(0, 7) : null,
         description: document.getElementById("description").value || null,
       };
       try {
@@ -563,11 +738,15 @@
           await api("/transactions", { method: "POST", body: JSON.stringify(body) });
           msg("Transaksi berhasil disimpan", false);
         }
+        if (dateVal) localStorage.setItem(FILTER_KEY, dateVal.slice(0, 7));
         editingId = null;
         document.getElementById("save-btn").textContent = "Simpan";
         document.getElementById("amount").value = "";
         document.getElementById("category").value = "";
+        updateCategoryChips();
+        document.getElementById("date").value = "";
         document.getElementById("description").value = "";
+        await populateMonths(localStorage.getItem(FILTER_KEY));
         await loadData();
       } catch (e) { msg(e.message, true); }
     }
@@ -575,10 +754,11 @@
     function editTx(id) {
       const tx = txList.find(t => t.id === id);
       if (!tx) return;
-      document.getElementById("type").value = tx.type;
+      setType(tx.type);
       document.getElementById("amount").value = tx.amount;
       document.getElementById("category").value = tx.category;
-      document.getElementById("month").value = tx.month;
+      updateCategoryChips();
+      document.getElementById("date").value = tx.date || (tx.month ? tx.month + "-01" : "");
       document.getElementById("description").value = tx.description || "";
       editingId = id;
       document.getElementById("save-btn").textContent = "Update";
@@ -588,19 +768,30 @@
       try {
         await api(`/transactions/${id}`, { method: "DELETE" });
         msg("Transaksi dihapus", false);
+        await populateMonths();
         await loadData();
       } catch (e) { msg(e.message, true); }
     }
 
     async function loadData() {
-      const month = document.getElementById("month").value;
-      const summary = await api(`/transactions/summary?month=${month}`);
+      let month = document.getElementById("filter-month").value;
+      if (!month) month = localStorage.getItem(FILTER_KEY) || currentMonth;
+      localStorage.setItem(FILTER_KEY, month);
+      document.getElementById("summary-title").textContent = "Ringkasan " + formatMonth(month);
+      document.getElementById("total-income").textContent = "0";
+      document.getElementById("total-expense").textContent = "0";
+      document.getElementById("total-net").textContent = "0";
+
+      const summary = await api(`/transactions/summary?month=${encodeURIComponent(month)}`);
       document.getElementById("total-income").textContent = summary.total_income;
       document.getElementById("total-expense").textContent = summary.total_expense;
       document.getElementById("total-net").textContent = (summary.total_income - summary.total_expense).toFixed(2);
       const chart = document.getElementById("category-chart");
       chart.innerHTML = "";
-      if (summary.spending_per_category.length === 0) {
+      const hasTx = summary.total_income !== 0 || summary.total_expense !== 0 || summary.spending_per_category.length > 0;
+      if (!hasTx) {
+        chart.innerHTML = "<p style='color:#64748b'>Belum ada data bulan ini.</p>";
+      } else if (summary.spending_per_category.length === 0) {
         chart.innerHTML = "<p style='color:#64748b'>Belum ada pengeluaran.</p>";
       }
       const max = Math.max(...summary.spending_per_category.map(c => c.amount), 1);
@@ -623,35 +814,36 @@
         chart.appendChild(row);
       }
 
-      const data = await api(`/transactions?month=${month}`);
+      const data = await api(`/transactions?month=${encodeURIComponent(month)}`);
       const tbody = document.getElementById("tx-body");
       tbody.innerHTML = "";
       for (const tx of data.transactions) {
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td>${tx.id}</td><td>${tx.type}</td><td>${tx.amount}</td><td>${tx.category}</td><td>${tx.month}</td><td>${tx.description || ""}</td><td><button class="danger" onclick="deleteTx(${tx.id})">Hapus</button> <button onclick="editTx(${tx.id})">Edit</button></td>`;
+        tr.innerHTML = `<td>${tx.id}</td><td>${tx.type}</td><td>${tx.amount}</td><td>${tx.category}</td><td>${tx.date || tx.month || ""}</td><td>${tx.description || ""}</td><td><button class="danger" onclick="deleteTx(${tx.id})">Hapus</button> <button onclick="editTx(${tx.id})">Edit</button></td>`;
         tbody.appendChild(tr);
       }
       txList = data.transactions;
     }
 
     document.getElementById("login-btn").onclick = doLogin;
-    document.getElementById("type").addEventListener("change", () => {
-      const amt = document.getElementById("amount");
-      if (document.getElementById("type").value === "expense") amt.style.borderColor = "#dc2626";
-      else amt.style.borderColor = "#16a34a";
-    });
+    document.getElementById("category").addEventListener("input", updateCategoryChips);
     window.doCreate = doCreate;
     window.deleteTx = deleteTx;
     window.loadData = loadData;
     window.doLogout = doLogout;
+    window.setType = setType;
+    window.setCategory = setCategory;
 
     window.addEventListener("load", async () => {
-      document.getElementById("month").value = currentMonth;
+      setType("expense");
+      document.getElementById("date").value = new Date().toISOString().slice(0, 10);
+      if (!localStorage.getItem(FILTER_KEY)) localStorage.setItem(FILTER_KEY, currentMonth);
       if (getToken()) {
         try {
           document.getElementById("login-card").hidden = true;
           document.getElementById("content").hidden = false;
           document.getElementById("logout-btn").hidden = false;
+          await populateMonths();
           await loadData();
         } catch (e) { msg("Token tidak valid, silakan login ulang", true); localStorage.removeItem(TOKEN_KEY); document.getElementById("login-card").hidden = false; document.getElementById("content").hidden = true; document.getElementById("logout-btn").hidden = true; }
       }

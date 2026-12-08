@@ -47,8 +47,35 @@ class Transaction(BaseModel):
     amount: float
     type: str  # "income" atau "expense"
     category: str
-    month: str  # format "YYYY-MM"
+    date: Optional[str] = None  # format "YYYY-MM-DD"
+    month: Optional[str] = None  # format "YYYY-MM"
     description: Optional[str] = None
+
+def resolve_date_month(
+    date_value: Optional[str],
+    month_value: Optional[str],
+):
+    """Kembalikan (month, date) yang sudah dinormalisasi.
+
+    Jika date diisi, month diturunkan dari date (7 karakter pertama).
+    """
+    date_str = None
+    if date_value:
+        try:
+            parsed = datetime.strptime(date_value, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="Format date harus YYYY-MM-DD",
+            )
+        date_str = parsed.strftime("%Y-%m-%d")
+        month_value = date_str[:7]
+    if not month_value:
+        raise HTTPException(
+            status_code=400,
+            detail="Tanggal atau bulan wajib diisi",
+        )
+    return month_value, date_str
 # MODEL LOGIN
 class LoginRequest(BaseModel):
     username: str
@@ -125,8 +152,20 @@ def init_db():
         "type VARCHAR(20) NOT NULL, "
         "category VARCHAR(50) NOT NULL, "
         "month VARCHAR(7) NOT NULL, "
+        "transaction_date DATE NULL, "
         "description TEXT)"
     )
+    existing_columns = {
+        row["COLUMN_NAME"]
+        for row in conn.execute(
+            "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions'"
+        ).fetchall()
+    }
+    if "transaction_date" not in existing_columns:
+        conn.execute(
+            "ALTER TABLE transactions ADD COLUMN transaction_date DATE NULL"
+        )
     conn.execute(
         "INSERT IGNORE INTO users (username, hashed_password, role) VALUES (%s, %s, %s)",
         ("admin", hashed, "admin"),
@@ -316,16 +355,18 @@ async def create_transaction(
             status_code=400,
             detail="Type harus 'income' atau 'expense'",
         )
+    month, date_str = resolve_date_month(transaction.date, transaction.month)
     conn = get_db()
     cursor = conn.execute(
-        "INSERT INTO transactions (username, amount, type, category, month, description) "
-        "VALUES (%s, %s, %s, %s, %s, %s)",
+        "INSERT INTO transactions (username, amount, type, category, month, transaction_date, description) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
         (
             current_user["username"],
             transaction.amount,
             transaction.type,
             transaction.category,
-            transaction.month,
+            month,
+            date_str,
             transaction.description,
         ),
     )
@@ -346,6 +387,7 @@ async def create_transaction(
             "type": created["type"],
             "category": created["category"],
             "month": created["month"],
+            "date": str(created["transaction_date"]) if created["transaction_date"] else None,
             "description": created["description"],
         },
     }
@@ -376,6 +418,7 @@ async def get_transactions(
             "type": row["type"],
             "category": row["category"],
             "month": row["month"],
+            "date": str(row["transaction_date"]) if row["transaction_date"] else None,
             "description": row["description"],
         }
         for row in rows
@@ -410,6 +453,7 @@ async def get_transaction_summary(
             "type": row["type"],
             "category": row["category"],
             "month": row["month"],
+            "date": str(row["transaction_date"]) if row["transaction_date"] else None,
             "description": row["description"],
         }
         for row in rows
@@ -435,6 +479,21 @@ async def get_transaction_summary(
         "total_income": total_income,
         "total_expense": total_expense,
         "spending_per_category": spending_per_category,
+    }
+
+# DAFTAR BULAN YANG PUNYA TRANSAKSI (UNTUK RENTANG DROPDOWN)
+@app.get("/transactions/months")
+async def get_transaction_months(
+    current_user: dict = Depends(get_current_user),
+):
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT DISTINCT month FROM transactions WHERE username = %s ORDER BY month DESC",
+        (current_user["username"],),
+    ).fetchall()
+    conn.close()
+    return {
+        "months": [row["month"] for row in rows],
     }
 
 # UPDATE - PUT
@@ -465,10 +524,11 @@ async def update_transaction(
             status_code=400,
             detail="Type harus 'income' atau 'expense'",
         )
+    month, date_str = resolve_date_month(transaction.date, transaction.month)
     conn = get_db()
     conn.execute(
-        "UPDATE transactions SET amount = %s, type = %s, category = %s, month = %s, description = %s WHERE id = %s",
-        (transaction.amount, transaction.type, transaction.category, transaction.month, transaction.description, transaction_id),
+        "UPDATE transactions SET amount = %s, type = %s, category = %s, month = %s, transaction_date = %s, description = %s WHERE id = %s",
+        (transaction.amount, transaction.type, transaction.category, month, date_str, transaction.description, transaction_id),
     )
     conn.commit()
     conn.close()
@@ -486,6 +546,7 @@ async def update_transaction(
             "type": updated["type"],
             "category": updated["category"],
             "month": updated["month"],
+            "date": str(updated["transaction_date"]) if updated["transaction_date"] else None,
             "description": updated["description"],
         },
     }
@@ -525,6 +586,7 @@ async def delete_transaction(
             "type": existing["type"],
             "category": existing["category"],
             "month": existing["month"],
+            "date": str(existing["transaction_date"]) if existing["transaction_date"] else None,
             "description": existing["description"],
         },
     }
