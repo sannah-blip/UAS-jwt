@@ -745,7 +745,16 @@
     async function api(path, options = {}) {
       const res = await fetch(API + path, { ...options, headers: headers() });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || JSON.stringify(data));
+      if (!res.ok) {
+        if (res.status === 401) {
+          localStorage.removeItem(TOKEN_KEY);
+          document.getElementById("login-card").hidden = false;
+          document.getElementById("content").hidden = true;
+          document.getElementById("logout-btn").hidden = true;
+          throw new Error("Token tidak valid, silakan login ulang");
+        }
+        throw new Error(data.detail || JSON.stringify(data));
+      }
       return data;
     }
 
@@ -905,7 +914,17 @@
           document.getElementById("logout-btn").hidden = false;
           await populateMonths();
           await loadData();
-        } catch (e) { msg("Token tidak valid, silakan login ulang", true); localStorage.removeItem(TOKEN_KEY); document.getElementById("login-card").hidden = false; document.getElementById("content").hidden = true; document.getElementById("logout-btn").hidden = true; }
+        } catch (e) {
+          localStorage.removeItem(TOKEN_KEY);
+          document.getElementById("login-card").hidden = false;
+          document.getElementById("content").hidden = true;
+          document.getElementById("logout-btn").hidden = true;
+          if (e.message && !e.message.includes("Token tidak valid")) {
+            msg(e.message, true);
+          } else {
+            msg("", false);
+          }
+        }
       }
     });
   </script>
