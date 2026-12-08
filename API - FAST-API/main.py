@@ -47,9 +47,24 @@ class Transaction(BaseModel):
     amount: float
     type: str  # "income" atau "expense"
     category: str
+    payment_method: Optional[str] = None  # "cash"/"ewallet" (khusus income)
     date: Optional[str] = None  # format "YYYY-MM-DD"
     month: Optional[str] = None  # format "YYYY-MM"
     description: Optional[str] = None
+
+def resolve_payment_method(
+    tx_type: str,
+    payment_method: Optional[str],
+):
+    """Sumber pemasukan hanya untuk income: cash / ewallet."""
+    if tx_type == "income":
+        if payment_method not in ("cash", "ewallet"):
+            raise HTTPException(
+                status_code=400,
+                detail="Sumber pemasukan harus 'cash' atau 'ewallet'",
+            )
+        return payment_method
+    return None
 
 def resolve_date_month(
     date_value: Optional[str],
@@ -151,6 +166,7 @@ def init_db():
         "amount FLOAT NOT NULL, "
         "type VARCHAR(20) NOT NULL, "
         "category VARCHAR(50) NOT NULL, "
+        "payment_method VARCHAR(20) NULL, "
         "month VARCHAR(7) NOT NULL, "
         "transaction_date DATE NULL, "
         "description TEXT)"
@@ -165,6 +181,10 @@ def init_db():
     if "transaction_date" not in existing_columns:
         conn.execute(
             "ALTER TABLE transactions ADD COLUMN transaction_date DATE NULL"
+        )
+    if "payment_method" not in existing_columns:
+        conn.execute(
+            "ALTER TABLE transactions ADD COLUMN payment_method VARCHAR(20) NULL"
         )
     conn.execute(
         "INSERT IGNORE INTO users (username, hashed_password, role) VALUES (%s, %s, %s)",
@@ -356,15 +376,17 @@ async def create_transaction(
             detail="Type harus 'income' atau 'expense'",
         )
     month, date_str = resolve_date_month(transaction.date, transaction.month)
+    payment_method = resolve_payment_method(transaction.type, transaction.payment_method)
     conn = get_db()
     cursor = conn.execute(
-        "INSERT INTO transactions (username, amount, type, category, month, transaction_date, description) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        "INSERT INTO transactions (username, amount, type, category, payment_method, month, transaction_date, description) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
         (
             current_user["username"],
             transaction.amount,
             transaction.type,
             transaction.category,
+            payment_method,
             month,
             date_str,
             transaction.description,
@@ -386,6 +408,7 @@ async def create_transaction(
             "amount": created["amount"],
             "type": created["type"],
             "category": created["category"],
+            "payment_method": created["payment_method"],
             "month": created["month"],
             "date": str(created["transaction_date"]) if created["transaction_date"] else None,
             "description": created["description"],
@@ -417,6 +440,7 @@ async def get_transactions(
             "amount": row["amount"],
             "type": row["type"],
             "category": row["category"],
+            "payment_method": row["payment_method"],
             "month": row["month"],
             "date": str(row["transaction_date"]) if row["transaction_date"] else None,
             "description": row["description"],
@@ -452,6 +476,7 @@ async def get_transaction_summary(
             "amount": row["amount"],
             "type": row["type"],
             "category": row["category"],
+            "payment_method": row["payment_method"],
             "month": row["month"],
             "date": str(row["transaction_date"]) if row["transaction_date"] else None,
             "description": row["description"],
@@ -525,10 +550,11 @@ async def update_transaction(
             detail="Type harus 'income' atau 'expense'",
         )
     month, date_str = resolve_date_month(transaction.date, transaction.month)
+    payment_method = resolve_payment_method(transaction.type, transaction.payment_method)
     conn = get_db()
     conn.execute(
-        "UPDATE transactions SET amount = %s, type = %s, category = %s, month = %s, transaction_date = %s, description = %s WHERE id = %s",
-        (transaction.amount, transaction.type, transaction.category, month, date_str, transaction.description, transaction_id),
+        "UPDATE transactions SET amount = %s, type = %s, category = %s, payment_method = %s, month = %s, transaction_date = %s, description = %s WHERE id = %s",
+        (transaction.amount, transaction.type, transaction.category, payment_method, month, date_str, transaction.description, transaction_id),
     )
     conn.commit()
     conn.close()
@@ -545,6 +571,7 @@ async def update_transaction(
             "amount": updated["amount"],
             "type": updated["type"],
             "category": updated["category"],
+            "payment_method": updated["payment_method"],
             "month": updated["month"],
             "date": str(updated["transaction_date"]) if updated["transaction_date"] else None,
             "description": updated["description"],
@@ -585,6 +612,7 @@ async def delete_transaction(
             "amount": existing["amount"],
             "type": existing["type"],
             "category": existing["category"],
+            "payment_method": existing["payment_method"],
             "month": existing["month"],
             "date": str(existing["transaction_date"]) if existing["transaction_date"] else None,
             "description": existing["description"],

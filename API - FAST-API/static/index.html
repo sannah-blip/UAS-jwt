@@ -225,6 +225,36 @@
       color: #fff;
     }
 
+    .source-wrap { margin: 0 0 12px; }
+
+    .source-toggle {
+      display: flex;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .source-toggle .source-btn {
+      width: auto;
+      flex: 1;
+      margin: 0;
+      background: var(--cream-soft);
+      border: 1px solid var(--line-dark);
+      color: var(--text-dark-muted);
+      box-shadow: none;
+    }
+
+    .source-toggle .source-btn:hover {
+      background: rgba(29, 30, 24, 0.06);
+      color: var(--text-dark);
+      transform: none;
+    }
+
+    .source-toggle .source-btn.active {
+      background: var(--mint-strong);
+      border-color: #7f945c;
+      color: var(--text-dark);
+    }
+
     .quick-cats {
       display: flex;
       flex-wrap: wrap;
@@ -539,9 +569,17 @@
         <div class="card">
           <h2>Tambah Transaksi</h2>
           <input type="hidden" id="type" value="expense" />
+          <input type="hidden" id="payment_method" value="cash" />
           <div class="type-toggle">
             <button type="button" class="type-btn active" data-type="expense" onclick="setType('expense')">Expense</button>
             <button type="button" class="type-btn" data-type="income" onclick="setType('income')">Income</button>
+          </div>
+          <div id="source-wrap" class="source-wrap" hidden>
+            <label style="margin:0 0 4px;font-size:13px;color:var(--text-dark-muted)">Sumber Pemasukan</label>
+            <div class="source-toggle">
+              <button type="button" class="source-btn active" data-source="cash" onclick="setSource('cash')">Cash</button>
+              <button type="button" class="source-btn" data-source="ewallet" onclick="setSource('ewallet')">E-Wallet</button>
+            </div>
           </div>
           <input id="amount" type="number" placeholder="Nominal" step="0.01" />
           <input id="category" placeholder="Kategori (makanan, transport, dll)" />
@@ -559,7 +597,7 @@
           <button onclick="loadData()">Refresh</button>
           <table id="tx-table">
             <thead>
-              <tr><th>ID</th><th>Type</th><th>Amount</th><th>Category</th><th>Date</th><th>Description</th><th></th></tr>
+              <tr><th>ID</th><th>Type</th><th>Amount</th><th>Category</th><th>Source</th><th>Date</th><th>Description</th><th></th></tr>
             </thead>
             <tbody id="tx-body"></tbody>
           </table>
@@ -606,9 +644,26 @@
       document.querySelectorAll(".type-toggle .type-btn").forEach(btn => {
         btn.classList.toggle("active", btn.dataset.type === val);
       });
+      const sourceWrap = document.getElementById("source-wrap");
+      if (sourceWrap) sourceWrap.hidden = val !== "income";
       const amt = document.getElementById("amount");
       amt.style.borderColor = val === "expense" ? "#dc2626" : "#16a34a";
       renderCategoryChips(val);
+    }
+
+    function setSource(source) {
+      const val = source === "ewallet" ? "ewallet" : "cash";
+      document.getElementById("payment_method").value = val;
+      document.querySelectorAll(".source-toggle .source-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.source === val);
+      });
+    }
+    window.setSource = setSource;
+
+    function formatSource(pm) {
+      if (pm === "cash") return "Cash";
+      if (pm === "ewallet") return "E-Wallet";
+      return "-";
     }
 
     const CATEGORY_SETS = {
@@ -726,6 +781,9 @@
         amount: parseFloat(document.getElementById("amount").value) || 0,
         type: document.getElementById("type").value,
         category: document.getElementById("category").value,
+        payment_method: document.getElementById("type").value === "income"
+          ? document.getElementById("payment_method").value
+          : null,
         date: dateVal || null,
         month: dateVal ? dateVal.slice(0, 7) : null,
         description: document.getElementById("description").value || null,
@@ -744,6 +802,7 @@
         document.getElementById("amount").value = "";
         document.getElementById("category").value = "";
         updateCategoryChips();
+        setSource("cash");
         document.getElementById("date").value = "";
         document.getElementById("description").value = "";
         await populateMonths(localStorage.getItem(FILTER_KEY));
@@ -755,6 +814,7 @@
       const tx = txList.find(t => t.id === id);
       if (!tx) return;
       setType(tx.type);
+      if (tx.type === "income") setSource(tx.payment_method || "cash");
       document.getElementById("amount").value = tx.amount;
       document.getElementById("category").value = tx.category;
       updateCategoryChips();
@@ -819,7 +879,7 @@
       tbody.innerHTML = "";
       for (const tx of data.transactions) {
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td>${tx.id}</td><td>${tx.type}</td><td>${tx.amount}</td><td>${tx.category}</td><td>${tx.date || tx.month || ""}</td><td>${tx.description || ""}</td><td><button class="danger" onclick="deleteTx(${tx.id})">Hapus</button> <button onclick="editTx(${tx.id})">Edit</button></td>`;
+        tr.innerHTML = `<td>${tx.id}</td><td>${tx.type}</td><td>${tx.amount}</td><td>${tx.category}</td><td>${formatSource(tx.payment_method)}</td><td>${tx.date || tx.month || ""}</td><td>${tx.description || ""}</td><td><button class="danger" onclick="deleteTx(${tx.id})">Hapus</button> <button onclick="editTx(${tx.id})">Edit</button></td>`;
         tbody.appendChild(tr);
       }
       txList = data.transactions;
